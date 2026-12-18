@@ -1,5 +1,5 @@
 {
-  "name": "kothar-sample-mod",
+  "name": "kothar-sample-extension",
   "private": true,
   "license": "MIT",
   "type": "module",
