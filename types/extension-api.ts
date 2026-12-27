@@ -97,7 +97,7 @@ export type Usage = {
 // - kind: short (a few hours, such as 5-hour), weekly, weeklyOpus and weeklySonnet (weekly caps on one model family),
 //   weeklyModel (a weekly cap on another model, named by label; one window per label), or spend (a cap on paid extra
 //   usage).
-// - usedFraction: how much of the window is used, 0 to 1, when the engine says (Codex does; Claude Code doesn't).
+// - usedFraction: how much of the window is used, 0 to 1, when the engine says (older versions of Claude Code do not).
 // - status: ok, warning (close to the limit) or reached, when the engine says.
 // - resetsAt (ISO): when the window starts over.
 // - label: the engine's own name for it, when the kind alone doesn't say.
@@ -278,7 +278,10 @@ export type SpaceMessage = { hops: number; reply?: true }
 export type ChatEntry = { at: string } & (
   // midTurn: sent while a turn ran, and taken in by it at this point (steering).
   // from: sent by an extension (ExtensionHost.send), by that extension's id, not typed by the user.
-  | { type: 'user.message'; text: string; attachments?: Attachment[]; midTurn?: true; from?: string }
+  // modes: the composer modes it was sent with, each "<extension id>\n<toggle id>"; for a midTurn one, those on for the
+  // turn it joined.
+  // sent: the id the window gave it, so the same message sent again after a dropped connection doesn't run twice.
+  | { type: 'user.message'; text: string; attachments?: Attachment[]; midTurn?: true; from?: string; modes?: string[]; sent?: string }
   // quiet: a quiet child's report, logged for the user (NewChatSpec.showReport); it didn't start a turn.
   // from: an extension's report (ExtensionHost.report), by that extension's id; chatId is then the extension's id too.
   // changes: a subagent with its own checkouts changed something there, one line per repo; it waits for review.
@@ -414,8 +417,10 @@ export type ExtensionMessageDetail = {
 // applies to the next message the user sends. Any extension can add modes, built in or installed, the same way; the
 // picker lists them all. Only one mode is picked at a time, across extensions: picking one turns any other off. It's
 // one-shot: the message the user sends next takes it, and the picker goes back to no mode. For the turn that message
-// starts (or is steered into), host.toggled is true, then off once the turn ends. Modes are told apart by extension
-// id and mode id together, so two extensions may use the same id. What a mode does to its message: `prefix` (text
+// starts, host.toggled is true, then off once the turn ends. Sent while a turn runs, it goes into that turn only if the
+// turn started in the same mode; otherwise it waits and starts its own. Whatever carries that message on
+// (host.continue, host.retry, the user's Try again or Edit, its subagents' reports) is a turn in the same modes, also after a restart, until
+// host.setToggle turns the mode off. Modes are told apart by extension id and mode id together, so two extensions may use the same id. What a mode does to its message: `prefix` (text
 // put before it), and/or the extension's own hooks reading host.toggled (transformMessage, turnOptions, instructions,
 // a tool). The picked mode is saved with the chat until a message takes it (so it outlives a restart), starting at
 // `default` (none without it). onChange runs when the user picks or clears it, after the new state is saved. While
@@ -483,8 +488,9 @@ export type ExtensionProcess = {
 // edit anywhere. cwd defaults to the space's work folder, or / without a chat.
 export type ExtensionSpawnOptions = { cwd?: string; env?: Record<string, string>; chat?: string }
 
-// Plain files of the extension's own, in <garage>/extensions/<id>/. Names are relative to that folder and can't leave
-// it. Only for what's shared across spaces: what belongs to one space goes in its folder (ExtensionHost.chatStorage).
+// Plain files of the extension's own, in <main folder>/extensions/<id>/. Names are relative to that folder and can't
+// leave it. Only for what's shared across spaces: what belongs to one space goes in its folder
+// (ExtensionHost.chatStorage).
 export type ExtensionStorage = {
   dir: string
   read(name: string): string | undefined
@@ -679,7 +685,7 @@ export type ExtensionHost = {
   // the line always goes to the global ones.
   addInstruction(text: string, chatId?: string): void
   // The user's global instructions (the global AGENTS.md, Settings → Agents → About you) as they are now, read-only; ''
-  // when there are none. Such as for leaving out what they already say.
+  // when there are none, or the file can't be read just now. Such as for leaving out what they already say.
   globalInstructions(): string
   // Files of the extension's own that belong to one chat, in the chat's folder: they go when the chat is deleted. For a
   // space's data, chatStorage(spaceId), under a subfolder named for the extension (artifacts/, processes/). The
@@ -757,11 +763,15 @@ export type ExtensionHost = {
   // folded under that call, rather than one row each.
   callTool(chatId: string, name: string, input: Record<string, unknown>): Promise<unknown>
   // Whether one of this extension's composerToggles is on for the chat (its default if the chat never set it). Throws
-  // for a toggle the extension doesn't have.
-  toggled(chatId: string, toggle: string): boolean
+  // for a toggle the extension doesn't have. lastMessage: whether the chat's latest message was sent with it instead,
+  // also between the turns that carry that message on, until setToggle ends it or a new message replaces it; what's
+  // picked for the next message doesn't count. For a subagent, ask about the chat at the top (its lead's lead).
+  toggled(chatId: string, toggle: string, options?: { lastMessage?: boolean }): boolean
   // Turns one of this extension's composerToggles on or off for the chat, as the user flipping it does, but without
-  // calling onChange; the chip redraws.
-  setToggle(chatId: string, toggle: string, on: boolean): void
+  // calling onChange; the chip redraws. Off also ends it for the chat's latest message: a turn that carries it on
+  // (continue, retry) no longer has the mode, as when the user approves a plan. lastMessage, with
+  // off: ends it for that message alone, leaving what's picked for the next one.
+  setToggle(chatId: string, toggle: string, on: boolean, options?: { lastMessage?: boolean }): void
   // One of this extension's prompts (Extension.prompts) as it's sent now: the user's edit from Settings, else its
   // default text. Throws for a prompt the extension doesn't declare.
   prompt(id: string): string
@@ -883,8 +893,8 @@ export type ExtensionNoteViewRef = { id: string; key: string }
 // noteViews, drawn for key inside the opened line, for live state such as Undo; label stands in for it while the
 // extension can't draw it (it's off or gone).
 // A file's: path is where it is, folder the folder it's shown in (its space folder, else its own); state says it's
-// new or deleted; diff is its index among the turn's kept copies (absent when none were kept: binary, too big, or
-// gone); by: 'command' when a shell command changed it, not an edit tool.
+// new or deleted; diff is its index among the turn's kept copies (absent when none were kept: binary, too big,
+// unreadable or gone); by: 'command' when a shell command changed it, not an edit tool.
 export type ChangeItem = {
   kind: string
   plural?: string
@@ -931,10 +941,14 @@ export type ExtensionChange = {
 // that key whenever it shows, and again whenever the chat's extensions draw (host.refresh(chatId)), so it updates
 // live; buttons in it come back to onAction with the same key, then it draws again. Keep render quick: every card of
 // this view in the open chat draws each time.
+// searchText: the card's words as Search (⌘O) finds them, one block per line; nothing when the card has none to find (the
+// thing it showed is gone). Without it the card can't be found. Called for each of its cards on every search, so keep it
+// quick and synchronous.
 export type ExtensionNoteView = {
   id: string
   render(key: string, chat: ChatDetail, context: ExtensionContext): ExtensionView | Promise<ExtensionView>
   onAction?(action: ExtensionAction, key: string, chat: ChatDetail, context: ExtensionContext): void | Promise<void>
+  searchText?(key: string, chat: ChatDetail, context: ExtensionContext): string | undefined
 }
 
 // What waits for the user on a chat: a short line saying what's needed, and its buttons.
@@ -993,10 +1007,11 @@ export type SetupImportServer = {
   headers?: Record<string, string>
 }
 
-// A Claude Code slash command (a Markdown prompt in a commands folder), brought over as a skill. name: its file name
-// without .md; description: its front matter's, or its first line; argumentHint: its front matter's argument-hint;
-// body: the prompt after the front matter, with $ARGUMENTS, $1, $2… where the user's words went.
-export type SetupImportCommand = { name: string; file: string; description: string; body: string; argumentHint?: string }
+// A slash command another app keeps as a Markdown prompt in a commands folder (Claude Code's, Codex's prompts,
+// Cursor's), brought over as a skill. name: its file name without .md; description: its front matter's, or its first
+// line; argumentHint: its front matter's argument-hint; body: the prompt after the front matter, with $ARGUMENTS, $1,
+// $2… where the user's words went; app: the app's name, absent for Claude Code's.
+export type SetupImportCommand = { name: string; file: string; description: string; body: string; argumentHint?: string; app?: string }
 
 // What Import from your setup hands extensions: the servers, skill folders (to link live) and commands (to copy as
 // skills) the user picked. projectFolders: the picked project folders whose own servers the user ticked to bring too
@@ -1007,13 +1022,17 @@ export type SetupImport = { mcpServers: SetupImportServer[]; skillFolders: strin
 // Import from your setup to offer beside what the engines found. source: the app's name, shown on each row ("Cursor");
 // mcpServers: its servers; skills: its skill folders and how many skills each holds now; projectServers: the file a
 // project folder may keep its own servers in (".cursor/mcp.json"), which the dialog offers to read from the folders the
-// user imports, on Import. Read only config files under the home folder's own config folders (~/.cursor), never
-// Documents, Desktop or Downloads, which macOS guards with a prompt.
+// user imports, on Import; folders: the project folders it opened lately (absolute paths) and when (ISO), offered as
+// spaces; commands: its slash commands, offered as skills. Read only config files under the home folder's own config
+// folders (~/.cursor, the app's Application Support folder), never Documents, Desktop or Downloads, which macOS guards
+// with a prompt.
 export type SetupFound = {
   source: string
   mcpServers?: SetupImportServer[]
   skills?: { path: string; count: number }[]
   projectServers?: string
+  folders?: { path: string; at: string }[]
+  commands?: SetupImportCommand[]
 }
 
 // What an extension did with an import: what it took, and what it left and why, one short line each.
@@ -1055,8 +1074,8 @@ export type TurnSummary = {
   files: string[]
 }
 
-// One report of usage as Kothar keeps it, in usage.jsonl in the chat's folder (or the garage's, for a one-shot call no
-// chat asked for): a turn's model calls (source 'turn', with turn: the id the Inspector knows the turn by, SentTurn.turn)
+// One report of usage as Kothar keeps it, in usage.jsonl in the chat's folder (or the main folder, for a one-shot call
+// no chat asked for): a turn's model calls (source 'turn', with turn: the id the Inspector knows the turn by, SentTurn.turn)
 // or one host.complete call (source 'complete', with extension: whose call it was).
 export type UsageRecord = Usage & {
   at: string
@@ -1112,7 +1131,12 @@ export type ExtensionTool = {
   inputSchema: { type: 'object'; properties?: Record<string, object>; required?: string[]; [keyword: string]: unknown }
   offered(caller: ChatSummary): boolean
   // caller: the chat whose agent called the tool. host.reaches(caller.id, …) says which chats it may act on.
-  run(input: Record<string, unknown>, call: { caller: ChatSummary; values: ExtensionValues; host: ExtensionHost }): unknown
+  // signal: aborted once nobody waits for the answer: the user stopped the turn, it ended, or the engine gave up on the
+  // call. Hand it to what takes one (fetch) or check signal.aborted before each step that changes something, for a tool
+  // that may take long or shouldn't act after Stop. What run returns or throws after that goes nowhere. For a tool run
+  // through host.callTool, it's that of the agent's call the calling extension is answering. Missing when no agent's call
+  // is behind it, in an older Kothar, and for an extension that runs in a process of its own: write signal?.aborted.
+  run(input: Record<string, unknown>, call: { caller: ChatSummary; values: ExtensionValues; host: ExtensionHost; signal?: AbortSignal }): unknown
   // 'mcp': run returns an McpToolResult, passed to the agent as it is (pictures and all) instead of as text. For an
   // extension that relays another MCP server's tools.
   result?: 'mcp'
@@ -1243,7 +1267,9 @@ export type ExtensionSetup = {
 // field's hint is the exception: it's a line under the field.
 export type ExtensionTone = 'normal' | 'muted' | 'faint' | 'accent' | 'success' | 'warning' | 'error'
 
-export type ExtensionAction = { name: string; value?: ExtensionJson }
+// key: set by Kothar on an editor's change, keep and paste: the key of the editor the text was typed in. By the time the
+// action comes, another text can be open, so save by it. An older Kothar doesn't send it.
+export type ExtensionAction = { name: string; value?: ExtensionJson; key?: string }
 
 export type ExtensionJson = string | number | boolean | null | ExtensionJson[] | { [key: string]: ExtensionJson }
 
@@ -1352,6 +1378,8 @@ export type ExtensionView =
       group?: string
       header?: (Extract<ExtensionView, { type: 'button' }> | Extract<ExtensionView, { type: 'menu' }>)[]
     }
+  // With justify 'between' and markdown first, the text wraps in the room the rest leaves, and the rest (a badge, a switch)
+  // stays on its first line.
   | { type: 'row'; children: ExtensionView[]; justify?: 'start' | 'between' | 'end' }
   // rename: the heading names the thing the panel shows (a popup's open note or artifact), and the user can rename it in
   // place, as Finder does: F2 on it, a double-click on it, or a menu entry with this rename (ExtensionMenuItem) turns
@@ -1632,9 +1660,10 @@ export type ExtensionView =
     }
   // A Markdown editor with live preview, as in Obsidian: the text stays plain Markdown, but outside the line being
   // edited its marks are hidden and it's drawn as it reads (headings, bold, italics, code, quotes, lists, links). It
-  // sends the action named change with value: the whole text, a moment after the user stops typing and when the
-  // editor loses focus or closes. key: a new key starts over at text. With the same key, a new text from the extension
-  // (say, the file changed on disk) replaces the editor's only while the user has nothing unsent.
+  // sends the action named change with value: the whole text, a moment after the user stops typing and when the editor
+  // loses focus or closes. The action's key says which text it is. key: a new key starts over at text. With the same
+  // key, a new text from the extension (say, the file changed on disk) replaces the editor's only while the user has
+  // nothing unsent.
   // links: clicking a [[wikilink]] sends this action with value: its target (before any | or #). tags: clicking a
   // #tag sends this action with value: the tag without its #. Without them, they're drawn but don't act.
   | {
@@ -2141,8 +2170,8 @@ export type Extension = {
   // a subagent uses its space's. Read them with host.spaceValues, change them with host.setSpaceValue or with a switch or
   // picker in a panel. They're saved in the space's chat.json, so they go when the space is deleted.
   spaceSettings?: ExtensionSetting[]
-  // The version of the extension's saved settings, 1 or more; leave it out until they first need migrating. When the
-  // garage holds an older version (none saved counts as 0), migrateSettings runs once at load, before the extension is
+  // The version of the extension's saved settings, 1 or more; leave it out until they first need migrating. When
+  // the main folder holds an older version (none saved counts as 0), migrateSettings runs once at load, before the extension is
   // used: on the global values ({} when none are saved) and on each space's, as saved (no defaults filled in). What it
   // returns replaces them and the new version is saved. If it throws, the error shows, nothing is saved, and it runs
   // again next launch. A new install starts at settingsVersion, so it never migrates: to change a default for new
@@ -2226,6 +2255,10 @@ export type Extension = {
   // them, such as cached pull requests of a checkout.
   onSpaceRemoved?(space: SpaceDetail, context: ExtensionContext): void | Promise<void>
   onStatusChanged?(chat: ChatDetail, status: ChatStatus, context: ExtensionContext): void | Promise<void>
+  // The message is logged and the chat runs. Return a promise to look at the files as they are before the agent changes
+  // any: its session starts once every extension's has settled, or after half a second, whichever is first. So do that
+  // first, keep it quick, and don't count on it: past the limit the agent works while you still look. A turn's first
+  // worktree may still be on its way. Return nothing and the turn doesn't wait.
   onTurnStarted?(turn: TurnStart, context: ExtensionContext): void | Promise<void>
   onTurnCompleted?(turn: TurnSummary, context: ExtensionContext): void | Promise<void>
   // Each message runs its own engine session, so this follows every turn; error is set if the engine quit early.

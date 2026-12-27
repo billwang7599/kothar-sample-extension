@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url'
 const ID = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/
 const VERSION = /^\d{1,6}\.\d{1,6}\.\d{1,6}$/
 const MAX_EXTENSION_BYTES = 5 * 1024 * 1024
-// Kept in step with Kothar's ExtensionUse type and the FIELD_USES table in packages/core/src/extensions.ts.
+// Kept in step with Kothar's ExtensionUse type and the FIELD_USES table in packages/core/src/extension-uses.ts.
 const USES = ['tools', 'mcpServers', 'instructions', 'permissions', 'transforms', 'events', 'panels', 'commands', 'settings', 'chats', 'setup', 'memory', 'chatFiles', 'readChats', 'sendMessages', 'reviewSubagents', 'accounts', 'run', 'models', 'network', 'files', 'browser']
 const FIELD_USES = {
   tools: 'tools',

@@ -8,7 +8,7 @@ const coreFile = async (name) => {
   if (!response.ok) throw new Error(`${CORE}${name}: ${response.status}`)
   return response.text()
 }
-const [core, manifestCheck] = await Promise.all(['extensions.ts', 'catalog-check.ts'].map(coreFile))
+const [core, manifestCheck] = await Promise.all(['extension-uses.ts', 'catalog-check.ts'].map(coreFile))
 const check = readFileSync('scripts/check.mjs', 'utf8')
 const api = readFileSync('types/extension-api.ts', 'utf8')
 
