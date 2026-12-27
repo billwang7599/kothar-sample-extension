@@ -8,8 +8,8 @@ import { pathToFileURL } from 'node:url'
 const ID = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/
 const VERSION = /^\d{1,6}\.\d{1,6}\.\d{1,6}$/
 const MAX_EXTENSION_BYTES = 5 * 1024 * 1024
-// Kept in step with Kothar's ExtensionUse type and the FIELD_USES table in packages/core/src/extensions.ts.
-const USES = ['tools', 'mcpServers', 'instructions', 'permissions', 'transforms', 'events', 'panels', 'commands', 'settings', 'chats', 'setup', 'memory', 'readChats', 'sendMessages', 'accounts', 'run', 'models', 'network', 'files']
+// Kept in step with Kothar's ExtensionUse type and the FIELD_USES table in packages/core/src/extension-uses.ts.
+const USES = ['tools', 'mcpServers', 'instructions', 'permissions', 'transforms', 'events', 'panels', 'commands', 'settings', 'chats', 'setup', 'memory', 'chatFiles', 'readChats', 'sendMessages', 'reviewSubagents', 'accounts', 'run', 'models', 'network', 'files', 'browser']
 const FIELD_USES = {
   tools: 'tools',
   toolsFor: 'tools',
@@ -34,20 +34,27 @@ const FIELD_USES = {
   onMessagesRemoved: 'events',
   onSpaceRemoved: 'events',
   onLimitReached: 'events',
+  watchesLimits: 'events',
   panels: 'panels',
+  fileOpener: 'panels',
   commands: 'commands',
+  statusLine: 'commands',
   messageActions: 'commands',
   messageDetails: 'panels',
   noteViews: 'panels',
+  marketplace: 'panels',
   composerToggles: 'commands',
   settings: 'settings',
   spaceSettings: 'settings',
   migrateSettings: 'settings',
+  upgrades: 'settings',
   settingsView: 'settings',
   onSettingsChanged: 'settings',
   chats: 'chats',
   setup: 'setup',
   memory: 'memory',
+  importSetup: 'settings',
+  findSetup: 'settings',
   onStart: 'events',
   onDependencyChanged: 'events',
   onStop: 'events',
@@ -56,6 +63,10 @@ const FIELD_USES = {
   onProcessAction: 'panels',
   onProcessesChanged: 'panels',
 }
+
+// manifest.json's fields: every one of FIELDS, and any of OPTIONAL_FIELDS.
+const FIELDS = ['id', 'name', 'version', 'author', 'description', 'api', 'uses']
+const OPTIONAL_FIELDS = ['background']
 
 const fail = (message) => {
   console.error(`FAIL ${message}`)
@@ -66,8 +77,7 @@ const text = (value, what, max) => {
 }
 
 const manifest = JSON.parse(readFileSync('manifest.json', 'utf8'))
-const fields = ['id', 'name', 'version', 'author', 'description', 'api', 'uses']
-const extra = Object.keys(manifest).find((key) => !fields.includes(key))
+const extra = Object.keys(manifest).find((key) => !FIELDS.includes(key) && !OPTIONAL_FIELDS.includes(key))
 if (extra) fail(`manifest.json has an unknown field "${extra}"`)
 if (!ID.test(manifest.id ?? '')) fail('manifest.json id must be lowercase letters, digits and dashes')
 if (!VERSION.test(manifest.version ?? '')) fail('manifest.json version must look like 1.2.3')
@@ -78,6 +88,7 @@ if (manifest.api !== 1) fail('manifest.json api must be 1')
 if (!Array.isArray(manifest.uses)) fail('manifest.json uses must be a list')
 const unknown = manifest.uses.find((use) => !USES.includes(use))
 if (unknown !== undefined) fail(`manifest.json uses "${unknown}", which isn't one of: ${USES.join(', ')}`)
+if (manifest.background !== undefined && typeof manifest.background !== 'boolean') fail('manifest.json background must be true or false')
 
 const tag = process.env.GITHUB_REF_NAME
 if (tag?.startsWith('v') && tag !== `v${manifest.version}`) fail(`the tag ${tag} doesn't match manifest.json's version ${manifest.version}`)

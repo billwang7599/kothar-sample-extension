@@ -6,6 +6,7 @@
   "scripts": {
     "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node22 --outfile=main.mjs",
     "check": "node scripts/check.mjs",
+    "test": "node --test scripts/*.test.mjs",
     "typecheck": "tsc -p .",
     "update-types": "node -e \"fetch('https://raw.githubusercontent.com/billwang7599/kothar/main/packages/extension-api/index.ts').then(r => { if (!r.ok) throw new Error(r.status); return r.text() }).then(t => require('fs').writeFileSync('types/extension-api.ts', '// Kothar\\'s extension API types (MIT), copied from https://github.com/billwang7599/kothar/blob/main/packages/extension-api/index.ts.\\n// npm run update-types copies the latest. Types only: nothing here ends up in main.mjs.\\n\\n' + t))\""
   },

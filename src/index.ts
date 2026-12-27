@@ -10,7 +10,7 @@ import type {
 // A community extension is one object, the default export of main.mjs. Every field it sets, and every host call it
 // makes, must be listed in manifest.json's "uses". This one lists:
 //   panels     the Hello tab in the right sidebar
-//   commands   "Say hello" in each chat's General tab
+//   commands   "Say hello" in the command palette (⌘K)
 //   settings   the greeting
 //   tools      hello_stats, a tool agents can call
 //   events     onTurnStarted and onTurnCompleted, to redraw the tab as messages come and go
@@ -33,7 +33,7 @@ function countsOf(host: ExtensionHost, chatId: string): Counts {
   }
 }
 
-// The space a chat belongs to: a worker's is its lead's.
+// The space a chat belongs to: a subagent's is its lead's.
 const spaceName = (host: ExtensionHost, chat: ChatDetail) => host.space(chat.id)?.name ?? chat.name
 
 const greet = (chat: ChatDetail, { values, host }: ExtensionContext) => host.note(chat.id, String(values.greeting))
@@ -69,7 +69,7 @@ const extension: Extension = {
   id: ID,
   name: 'Hello',
   description: 'An example community extension: a tab counting the messages in each space, a greeting command, and a tool.',
-  // Community extensions always arrive off, whatever this says; it only matters for built-in extensions.
+  // A community extension runs once the user turns it on, whatever this says.
   enabledByDefault: false,
   settings: [
     {
