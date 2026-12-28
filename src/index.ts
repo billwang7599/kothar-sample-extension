@@ -10,7 +10,7 @@ import type {
 // A community extension is one object, the default export of main.mjs. Every field it sets, and every host call it
 // makes, must be listed in manifest.json's "uses". This one lists:
 //   panels     the Hello tab in the right sidebar
-//   commands   "Say hello" in the command palette (⌘K)
+//   commands   "Say hello" in the command palette (⌘P)
 //   settings   the greeting
 //   tools      hello_stats, a tool agents can call
 //   events     onTurnStarted and onTurnCompleted, to redraw the tab as messages come and go
@@ -48,12 +48,14 @@ function panelView(chat: ChatDetail, { host }: ExtensionContext): ExtensionView 
       { type: 'heading', text: `Hello, ${spaceName(host, chat)}` },
       {
         type: 'list',
+        // oneLine keeps each value beside its label at any width. Without it a narrow sidebar puts a detail under the
+        // label, but not a live time (since).
         items: [
-          { key: 'yours', label: 'Your messages', detail: String(counts.yours) },
-          { key: 'replies', label: 'Replies', detail: String(counts.replies), hint: 'Turns that finished without an error' },
+          { key: 'yours', oneLine: true, label: 'Your messages', detail: String(counts.yours) },
+          { key: 'replies', oneLine: true, label: 'Replies', detail: String(counts.replies), hint: 'Turns that finished without an error' },
           counts.last
             ? { key: 'last', label: 'Since your last message', since: counts.last }
-            : { key: 'last', label: 'Since your last message', detail: 'Nothing sent yet' },
+            : { key: 'last', oneLine: true, label: 'Since your last message', detail: 'Nothing sent yet' },
         ],
       },
       {
