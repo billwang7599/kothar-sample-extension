@@ -7,7 +7,7 @@ What it does:
 
 - **A Hello tab** in the right sidebar of every space and subagent: the space's name, how many messages you've sent,
   how many replies finished, and a live time since your last message. It redraws when a turn starts or ends.
-- **Say hello**, a command in the command palette (⌘K) and a button on the tab, which writes a greeting into the chat.
+- **Say hello**, a command in the command palette (⌘P) and a button on the tab, which writes a greeting into the chat.
   Agents don't see it.
 - **A Greeting setting** for what Say hello writes.
 - **A `hello_stats` tool** agents can call to learn how many messages you've sent in their chat.
